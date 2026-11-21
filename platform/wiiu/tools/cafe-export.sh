@@ -32,7 +32,7 @@
 #                          SD card (e.g. wiiu/apps/funkin; uploaded there with
 #                          --upload, else written next to the .wuhb). Avoids the
 #                          console hangs on HOME seen with big games read through
-#                          the bundle (suspected, see AGENTS.md section 18).
+#                          the bundle (suspected, see AGENTS.local.md section 18).
 #       --godot PATH       Godot editor binary (default: $GODOT or "godot")
 #   -h, --help             Show this help
 #

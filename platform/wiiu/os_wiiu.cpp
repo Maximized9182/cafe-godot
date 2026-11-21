@@ -118,7 +118,7 @@ String OS_WiiU::get_unique_id() const {
 //   only has fs:/vol/content/godot.pckdir, one line naming the folder, e.g.
 //   fs:/vol/external01/wiiu/apps/funkin. Keeps the bundle's icon and name
 //   while the game's reads bypass Aroma's bundle code (suspected in the
-//   console hangs on HOME with .wuhb games, AGENTS.md section 18).
+//   console hangs on HOME with .wuhb games, AGENTS.local.md section 18).
 // - Plain .rpx: sd:/wiiu/apps/godot/godot.pck next to sd:/wiiu/apps/godot/godot.rpx.
 String OS_WiiU::get_executable_path() const {
 	static String path;
