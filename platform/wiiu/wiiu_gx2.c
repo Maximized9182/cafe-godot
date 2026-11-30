@@ -24,6 +24,7 @@
 #include <coreinit/cache.h>
 #include <coreinit/memdefaultheap.h>
 #include <coreinit/memfrmheap.h>
+#include <coreinit/memexpheap.h>
 #include <coreinit/memheap.h>
 #include <coreinit/time.h>
 #include <gx2/clear.h>
@@ -134,6 +135,8 @@ struct WiiURenderTarget {
 	WiiUTexture texture; // Shares the colour buffer's image.
 	WiiUTexture *back_buffer; // Screen texture copy, made on first use.
 	GX2DepthBuffer *depth; // For 3D, made on first use (wiiu_gx2_clear_depth).
+	bool fast; // Wants MEM1 (see "Fast memory"); listed in fast_list.
+	WiiURenderTarget *fast_next;
 };
 
 struct WiiUMesh {
@@ -431,6 +434,128 @@ static uint32_t target_height = 0;
 static int32_t scissor_x = 0, scissor_y = 0, scissor_w = 0, scissor_h = 0;
 
 // ---------------------------------------------------------------------------
+// Fast memory
+// ---------------------------------------------------------------------------
+// Colour and depth buffers that are drawn into a lot (the main viewport's
+// render target, the depth buffer of 3D scenes) go to MEM1, the console's
+// eDRAM, as long as it has room: in MEM2 (DDR3) a full-screen blended layer
+// only reached ~0.8 Gpx/s because of the read-modify-write traffic. MEM1 is a
+// frame heap that goes back to the system with the foreground, so what is
+// left of it after the screens becomes one expanding heap (fast_heap) that
+// goes with it: on release the render targets in it lose their image (and
+// depth buffer) and get new ones when the foreground comes back (contents are
+// not kept).
+
+#define FAST_MIN_BYTES (256 * 1024)
+#define FAST_RESERVE (2 * 1024 * 1024) // Left to others (the software keyboard, ...).
+
+static MEMHeapHandle fast_heap = NULL;
+static uintptr_t fast_base = 0;
+static uintptr_t fast_size = 0;
+static WiiURenderTarget *fast_list = NULL;
+
+static void init_texture_view(WiiUTexture *t, const GX2Surface *surface);
+
+static bool in_fast(const void *p_ptr) {
+	return fast_size != 0 && (uintptr_t)p_ptr >= fast_base && (uintptr_t)p_ptr < fast_base + fast_size;
+}
+
+// MEM1 if it has room, else NULL.
+static void *fast_alloc(uint32_t p_size, uint32_t p_align) {
+	if (fast_heap == NULL || p_size < FAST_MIN_BYTES) {
+		return NULL;
+	}
+	return MEMAllocFromExpHeapEx(fast_heap, p_size, (int32_t)p_align);
+}
+
+static void fast_free(void *p_ptr) {
+	if (p_ptr == NULL) {
+		return;
+	}
+	if (in_fast(p_ptr)) {
+		if (fast_heap) {
+			MEMFreeToExpHeap(fast_heap, p_ptr);
+		}
+	} else {
+		MEMFreeToDefaultHeap(p_ptr);
+	}
+}
+
+// Gives a render target its colour image: MEM1 if it wants and fits, else MEM2.
+static void render_target_attach_image(WiiURenderTarget *p_rt) {
+	GX2Surface *surface = &p_rt->color_buffer.surface;
+	void *image = p_rt->fast ? fast_alloc(surface->imageSize, surface->alignment) : NULL;
+	const bool in_mem1 = image != NULL;
+	if (image == NULL) {
+		image = MEMAllocFromDefaultHeapEx(surface->imageSize, surface->alignment);
+	}
+	surface->image = image;
+	if (image == NULL) {
+		return;
+	}
+	if (p_rt->fast) {
+		WHBLogPrintf("[gx2] render target %ux%u in %s", (unsigned)surface->width, (unsigned)surface->height,
+				in_mem1 ? "MEM1" : "MEM2");
+	}
+	// Start as transparent black: a viewport that has not rendered yet
+	// (UPDATE_WHEN_VISIBLE) would otherwise show whatever the memory held.
+	memset(image, 0, surface->imageSize);
+	DCFlushRange(image, surface->imageSize);
+	// Only the GPU writes it: no dirty CPU cache lines on top (see texture_create).
+	GX2Invalidate(GX2_INVALIDATE_MODE_CPU, image, surface->imageSize);
+	GX2InitColorBufferRegs(&p_rt->color_buffer);
+	init_texture_view(&p_rt->texture, surface);
+	p_rt->texture.owns_image = false;
+}
+
+// After the screens' memory is allocated (foreground acquired).
+static void fast_heap_create(MEMHeapHandle p_frm_heap) {
+	fast_heap = NULL;
+	fast_base = 0;
+	fast_size = 0;
+	const uint32_t available = MEMGetAllocatableSizeForFrmHeapEx(p_frm_heap, 0x40);
+	if (available <= FAST_RESERVE + FAST_MIN_BYTES) {
+		return;
+	}
+	const uint32_t size = (available - FAST_RESERVE) & ~0x3Fu;
+	void *base = MEMAllocFromFrmHeapEx(p_frm_heap, size, 0x40);
+	if (base == NULL) {
+		return;
+	}
+	fast_heap = MEMCreateExpHeapEx(base, size, 0);
+	if (fast_heap == NULL) {
+		return;
+	}
+	fast_base = (uintptr_t)base;
+	fast_size = size;
+	WHBLogPrintf("[gx2] fast memory: %u KB of MEM1", (unsigned)(size / 1024));
+	// Render targets made before the foreground was lost.
+	for (WiiURenderTarget *rt = fast_list; rt; rt = rt->fast_next) {
+		if (rt->color_buffer.surface.image == NULL) {
+			render_target_attach_image(rt);
+		}
+	}
+}
+
+// Before the MEM1 frame heap goes back to the system.
+static void fast_heap_release(void) {
+	for (WiiURenderTarget *rt = fast_list; rt; rt = rt->fast_next) {
+		if (in_fast(rt->color_buffer.surface.image)) {
+			rt->color_buffer.surface.image = NULL;
+			rt->texture.texture.surface.image = NULL;
+		}
+		if (rt->depth && in_fast(rt->depth->surface.image)) {
+			stat_render_target_bytes -= rt->depth->surface.imageSize;
+			free(rt->depth); // Made again on the next wiiu_gx2_clear_depth.
+			rt->depth = NULL;
+		}
+	}
+	fast_heap = NULL;
+	fast_base = 0;
+	fast_size = 0;
+}
+
+// ---------------------------------------------------------------------------
 // Screens and ProcUI
 // ---------------------------------------------------------------------------
 
@@ -490,6 +615,7 @@ static uint32_t gx2_proc_acquired(void *context) {
 		MEMFreeByStateToFrmHeap(heap, GX2_FRAME_HEAP_TAG);
 		return 0;
 	}
+	fast_heap_create(heap);
 	gx2_acquired = true;
 	return 0;
 }
@@ -521,6 +647,7 @@ static uint32_t gx2_proc_released(void *context) {
 	if (target_cb == &gx2_tv.color_buffer || target_cb == &gx2_drc.color_buffer) {
 		target_cb = NULL;
 	}
+	fast_heap_release();
 	MEMFreeByStateToFrmHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM1), GX2_FRAME_HEAP_TAG);
 	// As SDL2's Wii U backend does after freeing its buffers ("necessary to
 	// avoid a black frame on leaving foreground").
@@ -789,42 +916,38 @@ WiiUTexture *wiiu_gx2_transparent_texture(void) {
 }
 
 static WiiURenderTarget *render_target_create(uint32_t p_width, uint32_t p_height, GX2SurfaceFormat p_format,
-		GX2TileMode p_tile_mode) {
+		GX2TileMode p_tile_mode, bool p_fast) {
 	WiiURenderTarget *rt = (WiiURenderTarget *)calloc(1, sizeof(WiiURenderTarget));
 	if (rt == NULL) {
 		return NULL;
 	}
 	init_color_buffer_format(&rt->color_buffer, p_width, p_height,
 			(GX2SurfaceUse)(GX2_SURFACE_USE_TEXTURE | GX2_SURFACE_USE_COLOR_BUFFER), p_format, p_tile_mode);
-	rt->color_buffer.surface.image =
-			MEMAllocFromDefaultHeapEx(rt->color_buffer.surface.imageSize, rt->color_buffer.surface.alignment);
+	rt->fast = p_fast;
+	render_target_attach_image(rt);
 	if (rt->color_buffer.surface.image == NULL) {
 		WHBLogPrintf("[gx2] out of memory for a %ux%u render target", (unsigned)p_width, (unsigned)p_height);
 		free(rt);
 		return NULL;
 	}
-	// Start as transparent black: a viewport that has not rendered yet
-	// (UPDATE_WHEN_VISIBLE) would otherwise show whatever the memory held.
-	memset(rt->color_buffer.surface.image, 0, rt->color_buffer.surface.imageSize);
-	DCFlushRange(rt->color_buffer.surface.image, rt->color_buffer.surface.imageSize);
-	// Only the GPU writes it: no dirty CPU cache lines on top (see texture_create).
-	GX2Invalidate(GX2_INVALIDATE_MODE_CPU, rt->color_buffer.surface.image, rt->color_buffer.surface.imageSize);
-	init_texture_view(&rt->texture, &rt->color_buffer.surface);
-	rt->texture.owns_image = false;
+	if (p_fast) {
+		rt->fast_next = fast_list;
+		fast_list = rt;
+	}
 	stat_render_targets++;
 	stat_render_target_bytes += rt->color_buffer.surface.imageSize;
 	return rt;
 }
 
 WiiURenderTarget *wiiu_gx2_render_target_create(uint32_t p_width, uint32_t p_height) {
-	return render_target_create(p_width, p_height, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8, GX2_TILE_MODE_DEFAULT);
+	return render_target_create(p_width, p_height, GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8, GX2_TILE_MODE_DEFAULT, true);
 }
 
 WiiURenderTarget *wiiu_gx2_render_target_create_float(uint32_t p_width, uint32_t p_height) {
 	// Test: linear (not tiled) memory, in case drawing and sampling a big
 	// tiled target disagree on the layout (the shadow map's bands repeat about
 	// every 8 texels).
-	WiiURenderTarget *rt = render_target_create(p_width, p_height, GX2_SURFACE_FORMAT_FLOAT_R32, GX2_TILE_MODE_LINEAR_ALIGNED);
+	WiiURenderTarget *rt = render_target_create(p_width, p_height, GX2_SURFACE_FORMAT_FLOAT_R32, GX2_TILE_MODE_LINEAR_ALIGNED, false);
 	if (rt) {
 		const GX2Surface *s = &rt->color_buffer.surface;
 		WHBLogPrintf("[gx2] float target %ux%u: tile mode %u, pitch %u, swizzle %08x, align %u, size %u; texture tile mode %u",
@@ -918,9 +1041,17 @@ void wiiu_gx2_render_target_free(WiiURenderTarget *p_rt) {
 		target_rt = NULL;
 		target_cb = NULL;
 	}
+	if (p_rt->fast) {
+		for (WiiURenderTarget **link = &fast_list; *link; link = &(*link)->fast_next) {
+			if (*link == p_rt) {
+				*link = p_rt->fast_next;
+				break;
+			}
+		}
+	}
 	stat_render_targets--;
 	stat_render_target_bytes -= p_rt->color_buffer.surface.imageSize;
-	MEMFreeToDefaultHeap(p_rt->color_buffer.surface.image);
+	fast_free(p_rt->color_buffer.surface.image);
 	if (p_rt->back_buffer) {
 		stat_render_target_bytes -= p_rt->back_buffer->texture.surface.imageSize;
 		MEMFreeToDefaultHeap(p_rt->back_buffer->texture.surface.image);
@@ -928,7 +1059,7 @@ void wiiu_gx2_render_target_free(WiiURenderTarget *p_rt) {
 	}
 	if (p_rt->depth) {
 		stat_render_target_bytes -= p_rt->depth->surface.imageSize;
-		MEMFreeToDefaultHeap(p_rt->depth->surface.image);
+		fast_free(p_rt->depth->surface.image);
 		free(p_rt->depth);
 	}
 	free(p_rt);
@@ -1540,7 +1671,10 @@ void wiiu_gx2_clear_depth(void) {
 		db->depthClear = 1.0f;
 		GX2CalcSurfaceSizeAndAlignment(&db->surface);
 		GX2InitDepthBufferRegs(db);
-		db->surface.image = MEMAllocFromDefaultHeapEx(db->surface.imageSize, db->surface.alignment);
+		db->surface.image = target_rt->fast ? fast_alloc(db->surface.imageSize, db->surface.alignment) : NULL;
+		if (db->surface.image == NULL) {
+			db->surface.image = MEMAllocFromDefaultHeapEx(db->surface.imageSize, db->surface.alignment);
+		}
 		if (db->surface.image == NULL) {
 			WHBLogPrintf("[gx2] out of memory for a %ux%u depth buffer", (unsigned)db->surface.width,
 					(unsigned)db->surface.height);
