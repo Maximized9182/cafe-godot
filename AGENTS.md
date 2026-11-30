@@ -52,6 +52,11 @@ scons platform=wiiu profile=platform/wiiu/profiles/cafe.py wiiu_lto=full -j8
   guard Wii U code with `WIIU_ENABLED`.
 - GX2: `bind()` in `wiiu_gx2.c` returns early when the colour buffer is unchanged, so state
   such as the scissor persists between canvas draws. Reset state you change.
+- Render targets: RGBA8 targets and their depth buffers are placed in MEM1 (the heap left after
+  the screens' buffers, "Fast memory" in `wiiu_gx2.c`) when they fit, else MEM2; blended
+  overdraw in MEM2 was bandwidth bound. MEM1 goes back to the system with the foreground, so
+  those targets lose their contents on HOME (depth buffers are remade). Experimental: only
+  lightly tested. The stats overlay's "MEM1 free" is what is left after the fast heap.
 - A SubViewport with `UPDATE_WHEN_VISIBLE` only renders if its texture was sampled
   (`TextureStorageWiiU::resolve` sets the used flag).
 - The system keyboard (`swkbd_wiiu.cpp`, `Cafe.show_keyboard`) is drawn by `nn::swkbd` in its own

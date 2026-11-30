@@ -10,8 +10,10 @@
 // Memory: the scan buffers and screen colour buffers live in the MEM1 frame
 // heap and are only valid while the app has the foreground. They're allocated
 // in the ProcUI "acquire" callback and freed in "release" (HOME menu), so they
-// don't leak into the HOME menu's memory. Textures, render targets and the
-// vertex arenas live in MEM2 and survive the HOME menu. OSScreen (the log
+// don't leak into the HOME menu's memory. Textures, the float/shadow render
+// targets and the vertex arenas live in MEM2 and survive the HOME menu. The
+// main RGBA8 render targets and their depth buffers go to MEM1 too when they
+// fit (see "Fast memory"), and are cleared when the foreground is lost. OSScreen (the log
 // console in wiiu_console.c) also uses the MEM1 frame heap and the display
 // controller, so only one of the two may own the display at a time: the
 // console stays suspended while GX2 runs and resumes after wiiu_gx2_shutdown
