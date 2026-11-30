@@ -141,6 +141,17 @@ if Engine.has_singleton("Cafe"):
   the TV (`null` mirrors again). GamePad touches go to it as `InputEventScreenTouch`,
   `InputEventScreenDrag` and left-mouse events, in the viewport's pixels.
 - `get_gamepad_viewport()`, `get_gamepad_size()` (854x480), `is_available()`, `is_wiiu()`.
+- `show_keyboard(options := {})` opens the system software keyboard (`nn::swkbd`) and returns
+  `true` if it opened; `hide_keyboard()` cancels it, `is_keyboard_visible()` tells if it is up.
+  The result arrives in the `keyboard_finished(text: String, accepted: bool)` signal. The keyboard
+  follows the controller used last (GamePad or Wii Remote/Pro Controller) and the game gets no
+  input while it is open. On desktop `show_keyboard` returns `false`.
+  Options (all optional): `text`, `hint`, `max_length`, `ok_text`, `keyboard_type`
+  (`KEYBOARD_FULL`, `KEYBOARD_NUMPAD`, `KEYBOARD_ASCII`, `KEYBOARD_NNID`), `input_type`
+  (`INPUT_FORM_SQUARES`, `INPUT_FORM_DEFAULT`), `password_mode` (`PASSWORD_CLEAR`, `PASSWORD_HIDE`,
+  `PASSWORD_FADE`), `allow_new_line`, `word_suggestions`, `copy_paste_buttons`, `highlight_text`,
+  `numpad_left`, `numpad_right`, `sound`, `language` (`LANGUAGE_*`), `region` (`REGION_*`),
+  `layout`, `controller` (0-3 Wii Remote/Pro Controller channel, 4 GamePad; default: last used).
 
 In the Cafe Godot editor (and any desktop build with a display) the GamePad is a second window,
 "Cafe GamePad", where clicks act as touches.
@@ -156,6 +167,8 @@ The frame rate is capped at 60 (`application/run/max_fps` above 60 counts as 60)
 |---|---|
 | `ZR` + `R` + `←` + `Y` + `B` + `L` | Stats overlay: a compact table at the top left with fps, frame times, CPU and GPU load. Tap the arrow at its top right on the GamePad for the details (memory, draw calls, textures, GPU waits). Drag it to any corner. |
 | `ZL` + `L` + `→` + `X` + `Y` + `TV` | Log overlay: engine output on screen. D-pad, `L` and `R` scroll it. |
+
+Set `rendering/wiiu/stats_log` to `true` in the project settings to also print a stats line (fps, frame, game, render and GPU ms, draws, vertices) to the UDP log every 2 seconds.
 
 The OS name and display server are both reported as `"Cafe OS"` (`OS.get_name()`).
 

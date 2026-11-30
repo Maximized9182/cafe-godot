@@ -87,6 +87,9 @@ void wiiu_gx2_frame_present(void);
 // Binding a target sets the viewport and scissor to the whole target.
 void wiiu_gx2_bind_render_target(WiiURenderTarget *p_rt);
 void wiiu_gx2_bind_screen(WiiUScreen p_screen);
+// Draws by the system software keyboard (swkbd_wiiu.cpp): its own context state, into an sRGB view of the screen.
+bool wiiu_gx2_swkbd_begin(WiiUScreen p_screen);
+void wiiu_gx2_swkbd_end(void);
 void wiiu_gx2_clear(float p_r, float p_g, float p_b, float p_a);
 void wiiu_gx2_set_scissor(int32_t p_x, int32_t p_y, int32_t p_width, int32_t p_height);
 // Shader programs compiled at runtime from GLSL 330 with CafeGLSL, in

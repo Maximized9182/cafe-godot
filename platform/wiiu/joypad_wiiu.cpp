@@ -1,4 +1,5 @@
 #include "joypad_wiiu.h"
+#include "swkbd_wiiu.h"
 
 #include "core/input/input_event.h"
 #include "rasterizer_wiiu.h"
@@ -198,8 +199,22 @@ void JoypadWiiU::set_disconnected(int p_device) {
 	// WHBLogPrintf("Joypad %d disconnected", p_device);
 }
 
+void JoypadWiiU::note_controller(int p_device) {
+	WiiUSwkbd::note_controller(p_device == GAMEPAD_DEVICE ? 4 : p_device - 1);
+}
+
 void JoypadWiiU::update_buttons(int p_device, uint64_t p_buttons) {
 	Device &d = devices[p_device];
+	if (p_buttons) {
+		raw_any = true;
+	}
+	if (p_buttons & ~d.raw_buttons) {
+		note_controller(p_device);
+	}
+	d.raw_buttons = p_buttons;
+	if (input_blocked) {
+		p_buttons = 0;
+	}
 	uint64_t changed = d.buttons ^ p_buttons;
 	if (changed == 0) {
 		return;
@@ -214,6 +229,17 @@ void JoypadWiiU::update_buttons(int p_device, uint64_t p_buttons) {
 
 void JoypadWiiU::update_axis(int p_device, JoyAxis p_axis, float p_value) {
 	Device &d = devices[p_device];
+	const bool pushed = Math::abs(p_value) > 0.5f;
+	if (pushed) {
+		raw_any = true;
+		if (Math::abs(d.raw_axes[(int)p_axis]) <= 0.5f) {
+			note_controller(p_device);
+		}
+	}
+	d.raw_axes[(int)p_axis] = p_value;
+	if (input_blocked) {
+		p_value = 0.0f;
+	}
 	if (d.axes[(int)p_axis] == p_value) {
 		return;
 	}
@@ -241,6 +267,7 @@ void JoypadWiiU::process_gamepad() {
 	gamepad_hold = status.hold;
 	gamepad_trigger = status.trigger;
 
+	WiiUSwkbd::feed_vpad(status);
 	process_touch(status.tpNormal);
 	process_motion(status);
 	wiiu_stats_set_battery(status.battery);
@@ -288,6 +315,13 @@ void JoypadWiiU::process_motion(const VPADStatus &p_status) {
 
 void JoypadWiiU::process_touch(const VPADTouchData &p_touch) {
 	bool down = p_touch.touched != 0;
+	if (down) {
+		raw_any = true;
+		if (!raw_touching) {
+			note_controller(GAMEPAD_DEVICE);
+		}
+	}
+	raw_touching = down;
 	Vector2 position = touch_position;
 	VPADTouchData calibrated = {};
 	if (down) {
@@ -297,6 +331,10 @@ void JoypadWiiU::process_touch(const VPADTouchData &p_touch) {
 	// Touches on the stats overlay move it and don't reach the game.
 	if (wiiu_stats_touch(down, down && p_touch.validity == VPAD_VALID, calibrated.x, calibrated.y, touching)) {
 		return;
+	}
+	// The system keyboard has the touchscreen: the game sees the touch end.
+	if (input_blocked) {
+		down = false;
 	}
 	// A game with its own GamePad viewport (Cafe) gets the touches in
 	// that viewport's pixels (touch and left-mouse events); otherwise they go
@@ -414,6 +452,7 @@ void JoypadWiiU::process_kpad(int p_channel) {
 			break;
 	}
 	set_connected(device, kind, kind_name(kind), kind_guid(kind));
+	WiiUSwkbd::feed_kpad(p_channel, status);
 
 	uint64_t buttons = 0;
 	float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
@@ -458,8 +497,17 @@ void JoypadWiiU::process_kpad(int p_channel) {
 }
 
 void JoypadWiiU::process() {
+	const bool was_in_use = raw_any;
+	raw_any = false;
+	if (WiiUSwkbd::is_active()) {
+		input_blocked = true;
+	} else if (input_blocked && !was_in_use) {
+		// The keyboard is closed, and the button that closed it is up.
+		input_blocked = false;
+	}
 	process_gamepad();
 	for (int c = 0; c < KPAD_CHANNELS; c++) {
 		process_kpad(c);
 	}
+	WiiUSwkbd::update();
 }

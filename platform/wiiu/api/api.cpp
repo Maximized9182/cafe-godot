@@ -11,6 +11,8 @@
 
 #ifndef WIIU_ENABLED
 #include "scene/gui/texture_rect.h"
+#else
+#include "platform/wiiu/swkbd_wiiu.h"
 #endif
 
 Cafe::Cafe() {
@@ -51,6 +53,28 @@ void Cafe::set_gamepad_viewport(Viewport *p_viewport) {
 	} else {
 		_close_pc_window();
 	}
+#endif
+}
+
+bool Cafe::show_keyboard(const Dictionary &p_options) {
+#ifdef WIIU_ENABLED
+	return WiiUSwkbd::show(p_options);
+#else
+	return false;
+#endif
+}
+
+void Cafe::hide_keyboard() {
+#ifdef WIIU_ENABLED
+	WiiUSwkbd::hide();
+#endif
+}
+
+bool Cafe::is_keyboard_visible() const {
+#ifdef WIIU_ENABLED
+	return WiiUSwkbd::is_visible();
+#else
+	return false;
 #endif
 }
 
@@ -162,6 +186,40 @@ void Cafe::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_gamepad_viewport", "viewport"), &Cafe::set_gamepad_viewport);
 	ClassDB::bind_method(D_METHOD("get_gamepad_viewport"), &Cafe::get_gamepad_viewport);
 	ClassDB::bind_method(D_METHOD("get_gamepad_size"), &Cafe::get_gamepad_size);
+	ClassDB::bind_method(D_METHOD("show_keyboard", "options"), &Cafe::show_keyboard, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("hide_keyboard"), &Cafe::hide_keyboard);
+	ClassDB::bind_method(D_METHOD("is_keyboard_visible"), &Cafe::is_keyboard_visible);
+
+	ADD_SIGNAL(MethodInfo("keyboard_finished", PropertyInfo(Variant::STRING, "text"), PropertyInfo(Variant::BOOL, "accepted")));
+
+	BIND_CONSTANT(KEYBOARD_FULL);
+	BIND_CONSTANT(KEYBOARD_NUMPAD);
+	BIND_CONSTANT(KEYBOARD_ASCII);
+	BIND_CONSTANT(KEYBOARD_NNID);
+	BIND_CONSTANT(INPUT_FORM_SQUARES);
+	BIND_CONSTANT(INPUT_FORM_DEFAULT);
+	BIND_CONSTANT(PASSWORD_CLEAR);
+	BIND_CONSTANT(PASSWORD_HIDE);
+	BIND_CONSTANT(PASSWORD_FADE);
+	BIND_CONSTANT(LANGUAGE_JAPANESE);
+	BIND_CONSTANT(LANGUAGE_ENGLISH);
+	BIND_CONSTANT(LANGUAGE_FRENCH);
+	BIND_CONSTANT(LANGUAGE_GERMAN);
+	BIND_CONSTANT(LANGUAGE_ITALIAN);
+	BIND_CONSTANT(LANGUAGE_SPANISH);
+	BIND_CONSTANT(LANGUAGE_SIMPLIFIED_CHINESE);
+	BIND_CONSTANT(LANGUAGE_KOREAN);
+	BIND_CONSTANT(LANGUAGE_DUTCH);
+	BIND_CONSTANT(LANGUAGE_PORTUGUESE);
+	BIND_CONSTANT(LANGUAGE_RUSSIAN);
+	BIND_CONSTANT(LANGUAGE_TRADITIONAL_CHINESE);
+	BIND_CONSTANT(REGION_JAPAN);
+	BIND_CONSTANT(REGION_USA);
+	BIND_CONSTANT(REGION_EUROPE);
+	BIND_CONSTANT(REGION_CHINA);
+	BIND_CONSTANT(REGION_KOREA);
+	BIND_CONSTANT(REGION_TAIWAN);
+	BIND_CONSTANT(KEYBOARD_LAYOUT_DEFAULT);
 }
 
 static Cafe *cafe_instance = nullptr;

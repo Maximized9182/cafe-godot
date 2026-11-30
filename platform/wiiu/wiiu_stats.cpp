@@ -10,6 +10,7 @@
 #include "wiiu_gx2.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/os/memory.h"
 #include "core/math/math_funcs.h"
 #include "core/os/os.h"
@@ -217,6 +218,8 @@ float frame_ms[FRAME_HISTORY] = {};
 int frame_head = 0; // Next slot to write.
 int frame_filled = 0;
 OSTime last_frame_time = 0;
+bool log_checked = false, log_on = false;
+OSTime log_last = 0;
 
 uint8_t battery = 0xFF;
 
@@ -453,6 +456,37 @@ extern "C" void wiiu_stats_frame(void) {
 		frame_filled = MIN(frame_filled + 1, FRAME_HISTORY);
 	}
 	last_frame_time = now;
+
+	// Benchmark logging: with the project setting rendering/wiiu/stats_log, one
+	// line every 2 s over the log (UDP), whether or not the overlay is shown.
+	if (!log_checked) {
+		log_checked = true;
+		ProjectSettings *ps = ProjectSettings::get_singleton();
+		log_on = ps && ps->has_setting("rendering/wiiu/stats_log") && (bool)ps->get_setting("rendering/wiiu/stats_log");
+	}
+	if (log_on && (!log_last || OSTicksToMilliseconds(now - log_last) >= 2000)) {
+		if (log_last && frame_filled > 0) {
+			const int ln = MIN(frame_filled, 120);
+			float lsum = 0.0f, lmx = 0.0f;
+			for (int i = 0; i < ln; i++) {
+				const float f = frame_ms[(frame_head - 1 - i + FRAME_HISTORY) % FRAME_HISTORY];
+				lsum += f;
+				lmx = MAX(lmx, f);
+			}
+			WiiUGX2Stats lg;
+			wiiu_gx2_get_stats(&lg);
+			const double lgame = sum_frames ? sum_game_ms / sum_frames : 0.0;
+			const double lrender = sum_frames ? sum_render_ms / sum_frames : 0.0;
+			sum_game_ms = sum_render_ms = sum_wait_ms = 0.0;
+			sum_frames = 0;
+			const float lavg = lsum / (float)ln;
+			WHBLogPrintf("[stats] fps %.1f frame %.1f ms (max %.1f) game %.1f render %.1f gpu %.1f ms draws %u verts %u",
+					lavg > 0.0f ? (double)(1000.0f / lavg) : 0.0, (double)lavg, (double)lmx, lgame, lrender,
+					(double)lg.gpu_ms, (unsigned)lg.draws, (unsigned)lg.vertices);
+		}
+		log_last = now;
+	}
+
 	if (!visible) {
 		return;
 	}

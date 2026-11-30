@@ -47,10 +47,23 @@ private:
 		int kind = -1; // Controller type; a change reconnects the device.
 		uint64_t buttons = 0; // Bitmask of JoyButton values currently down.
 		float axes[(int)JoyAxis::SDL_MAX] = {};
+		// What the controller does, before blocking (see input_blocked).
+		uint64_t raw_buttons = 0;
+		float raw_axes[(int)JoyAxis::SDL_MAX] = {};
 	};
 
 	Input *input = nullptr;
 	Device devices[1 + KPAD_CHANNELS];
+
+	// While the system keyboard is up (and until the buttons used on it are
+	// let go), the game gets neither buttons, sticks nor touches. raw_any is
+	// whether any controller was being used this frame.
+	bool input_blocked = false;
+	bool raw_any = false;
+	bool raw_touching = false;
+	// The controller that did something new (a press, a stick pushed, a
+	// touch) is what the keyboard follows.
+	void note_controller(int p_device);
 
 	// GamePad touchscreen, sent as touch index 0 (Godot emulates the mouse).
 	bool touching = false;

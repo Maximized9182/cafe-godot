@@ -1,4 +1,5 @@
 #include "rasterizer_wiiu.h"
+#include "swkbd_wiiu.h"
 
 #include "platform/wiiu/api/api.h"
 
@@ -254,6 +255,16 @@ void RasterizerWiiU::end_frame(bool p_present) {
 		wiiu_gx2_clear(0, 0, 0, 1);
 		wiiu_gx2_bind_screen(WIIU_SCREEN_DRC);
 		wiiu_gx2_clear(0, 0, 0, 1);
+	}
+	// The system keyboard goes over everything.
+	if (WiiUSwkbd::is_visible()) {
+		for (int s = 0; s < 2; s++) {
+			const WiiUScreen screen = s == 0 ? WIIU_SCREEN_TV : WIIU_SCREEN_DRC;
+			if (wiiu_gx2_swkbd_begin(screen)) {
+				WiiUSwkbd::draw(screen);
+				wiiu_gx2_swkbd_end();
+			}
+		}
 	}
 	if (p_present) {
 		wiiu_gx2_frame_present();

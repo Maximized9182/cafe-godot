@@ -103,6 +103,9 @@ static uint32_t draws_since_flush = 0;
 extern const uint8_t wiiu_shader_texture[];
 extern const uint8_t wiiu_shader_msdf[];
 
+// swkbd_wiiu.cpp
+void wiiu_swkbd_release(void);
+
 // wiiu_system_font.cpp
 bool wiiu_sysfont_init(void);
 void wiiu_sysfont_free(void);
@@ -501,6 +504,8 @@ static uint32_t gx2_proc_released(void *context) {
 	if (!GX2DrawDone()) {
 		WHBLogPrint("[gx2] GPU timed out while releasing the foreground (GPU hung)");
 	}
+	// The software keyboard's resources go back too (it is made again on demand).
+	wiiu_swkbd_release();
 	// With one frame in flight a swap can still be queued: let it flip before
 	// the scan buffers go back to the system (at most ~3 frames).
 	for (int i = 0; i < 6; i++) {
@@ -1175,6 +1180,48 @@ void wiiu_gx2_bind_screen(WiiUScreen p_screen) {
 	}
 }
 
+// The system software keyboard (swkbd_wiiu.cpp) draws in a context state of its
+// own, into an sRGB view of the screen's colour buffer: the same memory as the
+// UNORM buffer, which the keyboard's shaders and textures need to be seen
+// the way the system draws them (in a plain UNORM target they come out
+// washed out). Between begin and end, nothing else may draw.
+static GX2ContextState *swkbd_context = NULL;
+static GX2ColorBuffer swkbd_view;
+
+bool wiiu_gx2_swkbd_begin(WiiUScreen p_screen) {
+	if (!wiiu_gx2_can_draw()) {
+		return false;
+	}
+	if (swkbd_context == NULL) {
+		swkbd_context = (GX2ContextState *)MEMAllocFromDefaultHeapEx(sizeof(GX2ContextState), GX2_CONTEXT_STATE_ALIGNMENT);
+		if (swkbd_context == NULL) {
+			return false;
+		}
+		GX2SetupContextStateEx(swkbd_context, TRUE);
+	}
+	finish_target();
+	swkbd_view = (p_screen == WIIU_SCREEN_TV ? gx2_tv : gx2_drc).color_buffer;
+	swkbd_view.surface.format = GX2_SURFACE_FORMAT_SRGB_R8_G8_B8_A8;
+	GX2InitColorBufferRegs(&swkbd_view);
+	GX2SetContextState(swkbd_context);
+	GX2SetColorBuffer(&swkbd_view, GX2_RENDER_TARGET_0);
+	GX2SetViewport(0.0f, 0.0f, (float)swkbd_view.surface.width, (float)swkbd_view.surface.height, 0.0f, 1.0f);
+	GX2SetScissor(0, 0, swkbd_view.surface.width, swkbd_view.surface.height);
+	GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+	return true;
+}
+
+void wiiu_gx2_swkbd_end(void) {
+	GX2Invalidate((GX2InvalidateMode)(GX2_INVALIDATE_MODE_COLOR_BUFFER | GX2_INVALIDATE_MODE_TEXTURE),
+			swkbd_view.surface.image, swkbd_view.surface.imageSize);
+	// Back to our own state: the screen that was bound, with its viewport and scissor.
+	if (target_cb != NULL) {
+		apply_target();
+	} else {
+		GX2SetContextState(gx2_context);
+	}
+}
+
 void wiiu_gx2_clear(float p_r, float p_g, float p_b, float p_a) {
 	if (target_cb == NULL || !wiiu_gx2_can_draw()) {
 		return;
@@ -1818,6 +1865,10 @@ void wiiu_gx2_shutdown(void) {
 	if (gx2_context) {
 		MEMFreeToDefaultHeap(gx2_context);
 		gx2_context = NULL;
+	}
+	if (swkbd_context) {
+		MEMFreeToDefaultHeap(swkbd_context);
+		swkbd_context = NULL;
 	}
 	if (gx2_command_buffer) {
 		MEMFreeToDefaultHeap(gx2_command_buffer);
