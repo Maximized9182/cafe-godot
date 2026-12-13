@@ -1,6 +1,6 @@
 # Cafe Godot: agent guide
 
-Godot 4.7.2 ported to the Nintendo Wii U (Cafe OS homebrew, run through Aroma). The port lives in
+Godot 4.8.0 ported to the Nintendo Wii U (Cafe OS homebrew, run through Aroma). The port lives in
 `platform/wiiu/`; everything outside it is stock Godot plus a few small patches. "Cafe Godot" is
 the name to use for the port, its repo and user-facing text. `README.md` is the user-facing
 overview (what works, building, exporting).
@@ -31,7 +31,7 @@ scons platform=wiiu profile=platform/wiiu/profiles/cafe.py wiiu_lto=full -j8
 
 - `platform/wiiu/`: `detect.py`/`SCsub` (build), `os_wiiu`, `display_server_wiiu`,
   `rasterizer_*_wiiu` + `*_storage_wiiu` (GX2 renderer), `wiiu_gx2.c` (GX2 wrapper),
-  `joypad_wiiu`, `keyboard_mouse_wiiu`, `swkbd_wiiu` (system keyboard), `swkbd_wiiu` (system keyboard), `audio_driver_wiiu` (AX), `wiiu_stats` (stats overlay),
+  `joypad_wiiu`, `keyboard_mouse_wiiu`, `swkbd_wiiu` (system keyboard), `audio_driver_wiiu` (AX), `wiiu_stats` (stats overlay),
   `crash_log.c` (crash screen, ProcUI handling), `shaders/` (CafeGLSL), `export/` (editor
   exporter), `api/` (`Cafe` singleton), `tools/`, `tests/`, `test_project/`.
 - Core patches outside the platform folder are kept minimal: `ppc32` re-added in
@@ -65,13 +65,7 @@ scons platform=wiiu profile=platform/wiiu/profiles/cafe.py wiiu_lto=full -j8
   the only VPAD/KPAD reader: it feeds the keyboard, tracks the controller used last, and blocks
   game input while the keyboard is up. It must be freed on the ProcUI release
   (`wiiu_swkbd_release`).
-- The system keyboard (`swkbd_wiiu.cpp`, `Cafe.show_keyboard`) is drawn by `nn::swkbd` in its own
-  GX2 context state into an SRGB view of each screen's colour buffer
-  (`wiiu_gx2_swkbd_begin/end`); drawn into the UNORM buffer it looks washed out. `JoypadWiiU` is
-  the only VPAD/KPAD reader: it feeds the keyboard, tracks the controller used last, and blocks
-  game input while the keyboard is up. It must be freed on the ProcUI release
-  (`wiiu_swkbd_release`).
-- Godot 4.7's default `ui_accept` has no joypad event. Wii U A maps to joypad button 0.
+- Godot 4.8's default `ui_accept` has no joypad event. Wii U A maps to joypad button 0.
 - Verify fixes on the thing that matters (driver bound, frame on the console), not on a config
   symbol being set.
 - Uploading to the console: never replace the `.wuhb`/`.pck` of an app that is running or
@@ -83,8 +77,6 @@ scons platform=wiiu profile=platform/wiiu/profiles/cafe.py wiiu_lto=full -j8
   (`ZL`+`L`+`→`+`X`+`Y`+`TV` on the GamePad), crash screen with a backtrace on both screens.
 - Stats overlay: `ZR`+`R`+`←`+`Y`+`B`+`L`. It shows fps, frame times, CPU/GPU load; the arrow
   expands it (GPU waits, textures per frame, draws, memory).
-- `rendering/wiiu/stats_log=true` in the project settings logs a stats line (fps, frame/game/
-  render/GPU ms, draws, vertices) over the UDP log every 2 s, without the overlay.
 - `rendering/wiiu/stats_log=true` in the project settings logs a stats line (fps, frame/game/
   render/GPU ms, draws, vertices) over the UDP log every 2 s, without the overlay.
 - Profile by measuring first (stats overlay, temporary timers over the UDP log) before changing

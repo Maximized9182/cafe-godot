@@ -90,7 +90,7 @@ String EditorExportPlatformWiiU::_find_template(const Ref<EditorExportPreset> &p
 	if (!installed.is_empty() && FileAccess::exists(installed)) {
 		return installed;
 	}
-	const String home = cafe_home().path_join("templates").path_join(vformat("%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH)).path_join("wiiu_template_debug.rpx");
+	const String home = cafe_home().path_join("templates").path_join(vformat("%d.%d.%d", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH)).path_join("wiiu_template_debug.rpx");
 	if (FileAccess::exists(home)) {
 		return home;
 	}

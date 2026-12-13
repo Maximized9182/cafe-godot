@@ -15,6 +15,8 @@ func _ready() -> void:
 	print("Hello from GDScript on ", OS.get_name(), " (", OS.get_distribution_name(), ")")
 	print("Engine ", Engine.get_version_info().string)
 	print("Feature wiiu: ", OS.has_feature("wiiu"))
+	# Request a partial block after a full one. Never log the random data.
+	print("OS entropy (expect 65 bytes): ", OS.get_entropy(65).size())
 	var data := PackedByteArray([1, 2, 3, 4])
 	print("decode_u32 (expect 67305985): ", data.decode_u32(0))
 	print("1.5 * 2 = ", 1.5 * 2.0, "  big int: ", 1 << 40)

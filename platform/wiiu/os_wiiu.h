@@ -5,7 +5,6 @@
 #include "audio_driver_wiiu.h"
 #include "joypad_wiiu.h"
 #include "keyboard_mouse_wiiu.h"
-#include "servers/audio/audio_server.h"
 
 class MainLoop;
 
@@ -42,6 +41,7 @@ public:
 	virtual String get_processor_name() const override;
 	virtual int get_processor_count() const override;
 	virtual String get_unique_id() const override;
+	virtual Error get_entropy(uint8_t *r_buffer, int p_bytes) override;
 
 	virtual String get_executable_path() const override;
 	virtual String get_user_data_dir(const String &p_user_dir) const override;

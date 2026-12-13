@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cafe-export: export a Godot 4.7 project as a Wii U app (.wuhb) for Cafe Godot.
+# cafe-export: export a Godot 4.8 project as a Wii U app (.wuhb) for Cafe Godot.
 #
 # 1. Exports the project's .pck with your Godot editor (--headless --export-pack).
 # 2. Packs it with the Cafe Godot template (.rpx) into a .wuhb with wuhbtool.
@@ -25,7 +25,7 @@
 #                          --tv-image/--drc-image they're made from the project's
 #                          boot splash (centred, unscaled if it fits), else the icon.
 #   -t, --template FILE    Cafe Godot template .rpx
-#                          (default: $CAFE_GODOT_HOME/templates/4.7.2/wiiu_template_debug.rpx)
+#                          (default: $CAFE_GODOT_HOME/templates/4.8.0/wiiu_template_debug.rpx)
 #   -u, --upload HOST      Upload to the Wii U at HOST (FTP, empty credentials)
 #       --pack-on-sd DIR   Keep the pack out of the bundle: the .wuhb gets only the
 #                          program, icon and name, and godot.pck goes to DIR on the
@@ -44,8 +44,8 @@ set -euo pipefail
 CAFE_HOME="${CAFE_GODOT_HOME:-$HOME/.local/share/cafe-godot}"
 GODOT_BIN="${GODOT:-godot}"
 WUHBTOOL="$CAFE_HOME/bin/wuhbtool"
-TEMPLATE="$CAFE_HOME/templates/4.7.2/wiiu_template_debug.rpx"
-TEMPLATE_VERSION="4.7"
+TEMPLATE="$CAFE_HOME/templates/4.8.0/wiiu_template_debug.rpx"
+TEMPLATE_VERSION="4.8"
 
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "cafe-export: $*" >&2; exit 1; }

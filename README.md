@@ -1,6 +1,6 @@
 # Cafe Godot
 
-A Wii U port of [Godot Engine](https://godotengine.org) 4.7.2, for consoles running
+A Wii U port of [Godot Engine](https://godotengine.org) 4.8.0, for consoles running
 [Aroma](https://aroma.foryour.cafe). It adds a `wiiu` platform (`platform/wiiu/`) that builds
 Godot's export templates as a Wii U executable (`.rpx`). Games made in the regular Godot editor
 are packed into a `.wuhb` with the template and run on the console.
@@ -9,7 +9,8 @@ It is not an emulator or a reimplementation: it's Godot itself, compiled for the
 PowerPC CPU, with new backends for the display, GPU (GX2), input, audio (AX), file system and
 the HOME menu.
 
-> Status: early but playable. Several full 2D games run, including a [Friday Night Funkin'
+> **Experimental 4.8 upgrade.** Console testing of this version is pending.
+> The previous 4.7.2 build ran several full 2D games, including a [Friday Night Funkin'
 > engine](https://github.com/cherrythecool/funkin_godot), [this DELTARUNE fangame](https://gamejolt.com/games/no_cats/1113174) and an [Undertale RPG engine made by me](https://github.com/Maximized9182/LVENGINE). Expect rough edges.
 
 ## What works
@@ -83,8 +84,8 @@ export PATH=$DEVKITPRO/tools/bin:$DEVKITPPC/bin:$PATH
 scons platform=wiiu profile=platform/wiiu/profiles/cafe.py wiiu_lto=full -j8
 ```
 
-This produces `bin/godot.wiiu.template_debug.ppc32.rpx`. `profiles/cafe.py` is the general 2D
-profile, with the modules most 2D games need. Pass `wiiu_udp_log=no` to stop sending engine
+This produces `bin/godot.wiiu.template_debug.ppc32.rpx`. `profiles/cafe.py` is the general 2D/3D
+profile. Pass `wiiu_udp_log=no` to stop sending engine
 output over the network (it goes to `udplogserver` on your PC by default).
 
 `wiiu_lto=full` (link-time optimization) is needed for the cafe profile: the program's code
@@ -94,12 +95,15 @@ distributions). `wiiu_lto=thin` is faster to link but saves less.
 
 ## Exporting a game
 
+Use a copy of your project when testing the 4.8 editor. Re-export its pack with 4.8
+and use the matching 4.8.0 template. The 4.7.2 template can stay in its own directory.
+
 `platform/wiiu/tools/cafe-export.sh` exports a project and packs it into a `.wuhb` with an icon
 and a name on the Wii U Menu:
 
-1. Put the template at `~/.local/share/cafe-godot/templates/4.7.2/wiiu_template_debug.rpx` and
+1. Put the template at `~/.local/share/cafe-godot/templates/4.8.0/wiiu_template_debug.rpx` and
    `wuhbtool` at `~/.local/share/cafe-godot/bin/wuhbtool`, or set `CAFE_GODOT_HOME`.
-2. Run it with a Godot 4.7.2 editor on your `PATH`, or set `GODOT`:
+2. Run it with a Godot 4.8 editor on your `PATH`, or set `GODOT`:
 
 ```bash
 platform/wiiu/tools/cafe-export.sh path/to/project mygame.wuhb --name "My Game" --upload 192.168.1.x
@@ -156,7 +160,7 @@ if Engine.has_singleton("Cafe"):
 In the Cafe Godot editor (and any desktop build with a display) the GamePad is a second window,
 "Cafe GamePad", where clicks act as touches.
 
-Godot 4.7's default `ui_accept` has no joypad event, so bind joypad buttons yourself (the Wii U
+Godot 4.8's default `ui_accept` has no joypad event, so bind joypad buttons yourself (the Wii U
 A button is joypad button 0).
 
 The frame rate is capped at 60 (`application/run/max_fps` above 60 counts as 60).

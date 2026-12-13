@@ -977,7 +977,6 @@ void RasterizerSceneWiiU::render_scene(const Ref<RenderSceneBuffers> &p_render_b
 			const bool cam_ortho = cam_projection.is_orthogonal();
 			auto half_extents = [&](float d) { return cam_ortho ? near_half : near_half * (d / z_near); };
 			const Basis basis = dir_transform.basis.orthonormalized();
-			const Basis cam_basis = p_camera_data->main_transform.basis.orthonormalized();
 			shadow_opacity = dir_light->param[RSE::LIGHT_PARAM_SHADOW_OPACITY];
 
 			wiiu_gx2_bind_render_target(shadow_target);

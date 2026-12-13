@@ -9,6 +9,7 @@
 #include "servers/display/display_server.h"
 
 #include <coreinit/debug.h>
+#include <coreinit/ios.h>
 #include <coreinit/systeminfo.h>
 #include <coreinit/time.h>
 #include <sys/stat.h>
@@ -17,6 +18,7 @@
 #include <whb/proc.h>
 
 #include <cstdio>
+#include <cstring>
 
 // Paths: WUHB bundle content is mounted at fs:/vol/content, the SD card at fs:/vol/external01.
 static const char *WIIU_SD_ROOT = "fs:/vol/external01";
@@ -110,6 +112,36 @@ int OS_WiiU::get_processor_count() const {
 
 String OS_WiiU::get_unique_id() const {
 	return "";
+}
+
+Error OS_WiiU::get_entropy(uint8_t *r_buffer, int p_bytes) {
+	if (p_bytes < 0 || (p_bytes > 0 && !r_buffer)) {
+		return ERR_INVALID_PARAMETER;
+	}
+	if (p_bytes == 0) {
+		return OK;
+	}
+
+	// IOSC_GenerateRand (https://wiiubrew.org/wiki//dev/crypto). IOS needs
+	// aligned buffers, while callers can request any number of bytes.
+	constexpr uint32_t GENERATE_RAND = 0x15;
+	const IOSHandle crypto = IOS_Open("/dev/crypto", IOS_OPEN_READWRITE);
+	if (crypto < 0) {
+		return ERR_UNAVAILABLE;
+	}
+	alignas(64) uint8_t block[64];
+	while (p_bytes > 0) {
+		if (IOS_Ioctl(crypto, GENERATE_RAND, nullptr, 0, block, sizeof(block)) != IOS_ERROR_OK) {
+			IOS_Close(crypto);
+			return FAILED;
+		}
+		const int count = MIN(p_bytes, int(sizeof(block)));
+		memcpy(r_buffer, block, count);
+		r_buffer += count;
+		p_bytes -= count;
+	}
+	IOS_Close(crypto);
+	return OK;
 }
 
 // Godot looks for the game's pack next to the executable (godot.pck).
