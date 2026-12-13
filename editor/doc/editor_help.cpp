@@ -3030,7 +3030,8 @@ void EditorHelp::_compute_doc_version_hash() {
 }
 
 String EditorHelp::get_cache_full_path() {
-	return EditorPaths::get_singleton()->get_cache_dir().path_join(vformat("editor_doc_cache-%d.%d.res", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR));
+	// Cafe registers extra classes. Keep its API docs separate from stock Godot.
+	return EditorPaths::get_singleton()->get_cache_dir().path_join(vformat("editor_doc_cache-cafe-%d.%d.res", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR));
 }
 
 String EditorHelp::get_script_doc_cache_full_path() {

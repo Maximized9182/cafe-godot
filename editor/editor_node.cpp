@@ -941,7 +941,9 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_POSTINITIALIZE: {
-			EditorHelp::generate_doc();
+			// Headless imports and exports skip script docs. Avoid queuing a
+			// script cache callback that could run after the editor shuts down.
+			EditorHelp::generate_doc(true, !cmdline_mode);
 #if defined(MODULE_GDSCRIPT_ENABLED) || defined(MODULE_MONO_ENABLED)
 			EditorHelpHighlighter::create_singleton();
 #endif
