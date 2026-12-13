@@ -131,6 +131,7 @@ if [[ -z "$preset" ]]; then
 			encrypt_directory=false
 
 			[preset.0.options]
+			binary_format/architecture="x86_64"
 		EOF
 		echo "cafe-export: no export_presets.cfg; using a temporary \"Cafe Godot\" preset."
 	fi
