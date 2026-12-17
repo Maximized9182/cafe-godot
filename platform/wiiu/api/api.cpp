@@ -78,6 +78,16 @@ bool Cafe::is_keyboard_visible() const {
 #endif
 }
 
+void Cafe::set_wii_remote_sideways(int p_device, bool p_sideways) {
+	ERR_FAIL_COND_MSG(p_device < 1 || p_device > WII_REMOTE_COUNT, "Expected a Wii Remote joypad ID from 1 to 4.");
+	wii_remote_sideways[p_device - 1] = p_sideways;
+}
+
+bool Cafe::is_wii_remote_sideways(int p_device) const {
+	ERR_FAIL_COND_V_MSG(p_device < 1 || p_device > WII_REMOTE_COUNT, false, "Expected a Wii Remote joypad ID from 1 to 4.");
+	return wii_remote_sideways[p_device - 1];
+}
+
 Viewport *Cafe::get_gamepad_viewport() const {
 	return gamepad_viewport.is_valid() ? Object::cast_to<Viewport>(ObjectDB::get_instance(gamepad_viewport)) : nullptr;
 }
@@ -189,6 +199,8 @@ void Cafe::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("show_keyboard", "options"), &Cafe::show_keyboard, DEFVAL(Dictionary()));
 	ClassDB::bind_method(D_METHOD("hide_keyboard"), &Cafe::hide_keyboard);
 	ClassDB::bind_method(D_METHOD("is_keyboard_visible"), &Cafe::is_keyboard_visible);
+	ClassDB::bind_method(D_METHOD("set_wii_remote_sideways", "device", "sideways"), &Cafe::set_wii_remote_sideways);
+	ClassDB::bind_method(D_METHOD("is_wii_remote_sideways", "device"), &Cafe::is_wii_remote_sideways);
 
 	ADD_SIGNAL(MethodInfo("keyboard_finished", PropertyInfo(Variant::STRING, "text"), PropertyInfo(Variant::BOOL, "accepted")));
 

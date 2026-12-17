@@ -29,7 +29,7 @@ public:
 	bool can_any_window_draw() const override;
 	DisplayServerEnums::WindowMode window_get_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return DisplayServerEnums::WINDOW_MODE_FULLSCREEN; }
 
-	// USB mouse (keyboard_mouse_wiiu.cpp): the cursor is drawn by RasterizerWiiU.
+	// Shared USB mouse and Wii Remote pointer. RasterizerWiiU draws the cursor.
 	void mouse_set_mode(DisplayServerEnums::MouseMode p_mode) override;
 	DisplayServerEnums::MouseMode mouse_get_mode() const override;
 	Point2i mouse_get_position() const override;

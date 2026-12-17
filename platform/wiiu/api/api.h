@@ -52,6 +52,8 @@ class Cafe : public Object {
 
 	static inline Cafe *singleton = nullptr;
 	ObjectID gamepad_viewport;
+	static constexpr int WII_REMOTE_COUNT = 4;
+	bool wii_remote_sideways[WII_REMOTE_COUNT] = {};
 #ifndef WIIU_ENABLED
 	ObjectID pc_window;
 	bool pc_touching = false;
@@ -116,6 +118,9 @@ public:
 	// Closes it as if cancelled (keyboard_finished is emitted).
 	void hide_keyboard();
 	bool is_keyboard_visible() const;
+	// Godot joypad IDs 1–4. Sideways means the remote's top points left.
+	void set_wii_remote_sideways(int p_device, bool p_sideways);
+	bool is_wii_remote_sideways(int p_device) const;
 	// The render target texture of the GamePad viewport (renderer use).
 	RID get_gamepad_texture() const;
 

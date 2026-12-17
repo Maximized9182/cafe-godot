@@ -9,6 +9,8 @@ var meter: ColorRect
 var capture: AudioEffectCapture
 var last_key := "-"
 var last_mouse := "-"
+var last_joy := "-"
+var remote_grip := "Vertical"
 var wheel := 0
 var clicks := 0
 var mic_peak := 0.0
@@ -72,6 +74,17 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		last_key = "%s %s unicode=%d%s" % [OS.get_keycode_string(event.keycode), "down" if event.pressed else "up", event.unicode, " echo" if event.echo else ""]
+	elif event is InputEventJoypadButton:
+		last_joy = "device %d  %s  %s" % [
+			event.device, event.as_text(),
+			"down" if event.pressed else "up"
+		]
+		if event.pressed and event.button_index == JOY_BUTTON_X and event.device in range(1, 5):
+			if Engine.has_singleton("Cafe"):
+				var cafe := Engine.get_singleton("Cafe")
+				var sideways: bool = not cafe.is_wii_remote_sideways(event.device)
+				cafe.set_wii_remote_sideways(event.device, sideways)
+				remote_grip = "Horizontal" if sideways else "Vertical"
 	elif event is InputEventMouseButton:
 		last_mouse = "button %d %s" % [event.button_index, "down" if event.pressed else "up"]
 		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -106,6 +119,8 @@ func _process(delta: float) -> void:
 		"  accel %s   gyro %s" % [_v(Input.get_joy_accelerometer(0)), _v(Input.get_joy_gyroscope(0))],
 		"",
 		"Keyboard: last key %s" % last_key,
+		"Wii Remote: press 1 to switch grip (%s). Point and tilt to test the cursor." % remote_grip,
+		"Joypad: last %s" % last_joy,
 		"Mouse: position %s  buttons %d  wheel %d  clicks %d  last %s  mode %d" % [get_viewport().get_mouse_position().round(), Input.get_mouse_button_mask(), wheel, clicks, last_mouse, Input.mouse_mode],
 		"Microphone: peak %.3f (talk or blow into the GamePad)" % mic_peak,
 		"",

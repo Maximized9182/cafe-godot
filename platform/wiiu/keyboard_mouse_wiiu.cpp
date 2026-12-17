@@ -318,7 +318,7 @@ KeyboardMouseWiiU::~KeyboardMouseWiiU() {
 }
 
 bool KeyboardMouseWiiU::get_cursor(Vector2 &r_position) const {
-	if (!mouse_seen || (mouse_mode != DisplayServerEnums::MOUSE_MODE_VISIBLE && mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED)) {
+	if ((!mouse_seen && !cursor_is_remote()) || (mouse_mode != DisplayServerEnums::MOUSE_MODE_VISIBLE && mouse_mode != DisplayServerEnums::MOUSE_MODE_CONFINED)) {
 		return false;
 	}
 	r_position = mouse_position;
@@ -352,6 +352,83 @@ void KeyboardMouseWiiU::send_key(int p_hid, bool p_pressed, char32_t p_unicode, 
 	ev->set_alt_pressed(modifiers & 0x44);
 	ev->set_meta_pressed(modifiers & 0x88);
 	input->parse_input_event(ev);
+}
+
+void KeyboardMouseWiiU::send_mouse_motion(const Vector2 &p_delta) {
+	Ref<InputEventMouseMotion> ev;
+	ev.instantiate();
+	ev->set_position(mouse_position);
+	ev->set_global_position(mouse_position);
+	ev->set_relative(p_delta);
+	ev->set_relative_screen_position(p_delta);
+	ev->set_button_mask(mouse_mask);
+	input->parse_input_event(ev);
+}
+
+void KeyboardMouseWiiU::update_mouse_buttons(uint8_t p_buttons, bool p_cancel) {
+	static const MouseButton BUTTONS[5] = { MouseButton::LEFT, MouseButton::RIGHT, MouseButton::MIDDLE, MouseButton::MB_XBUTTON1, MouseButton::MB_XBUTTON2 };
+	static const MouseButtonMask MASKS[5] = { MouseButtonMask::LEFT, MouseButtonMask::RIGHT, MouseButtonMask::MIDDLE, MouseButtonMask::MB_XBUTTON1, MouseButtonMask::MB_XBUTTON2 };
+	for (int b = 0; b < 5; b++) {
+		const bool down = p_buttons & (1 << b);
+		if (down == mouse_mask.has_flag(MASKS[b])) {
+			continue;
+		}
+		if (down) {
+			mouse_mask.set_flag(MASKS[b]);
+		} else {
+			mouse_mask.clear_flag(MASKS[b]);
+		}
+		Ref<InputEventMouseButton> ev;
+		ev.instantiate();
+		ev->set_button_index(BUTTONS[b]);
+		ev->set_pressed(down);
+		ev->set_canceled(p_cancel);
+		ev->set_position(mouse_position);
+		ev->set_global_position(mouse_position);
+		ev->set_button_mask(mouse_mask);
+		input->parse_input_event(ev);
+	}
+}
+
+void KeyboardMouseWiiU::release_remote_pointer() {
+	if (cursor_is_remote()) {
+		update_mouse_buttons(0, true);
+		remote_channel = -1;
+	}
+}
+
+void KeyboardMouseWiiU::set_focused(bool p_focused) {
+	focused = p_focused;
+	if (!focused) {
+		release_remote_pointer();
+	}
+}
+
+bool KeyboardMouseWiiU::can_use_remote_pointer() const {
+	// Real USB activity takes priority. Idle USB reports do not steal the cursor.
+	constexpr uint64_t USB_PRIORITY_MS = 750;
+	return focused && usb_buttons == 0 &&
+			(!mouse_seen || OS::get_singleton()->get_ticks_msec() - last_usb_activity_ms >= USB_PRIORITY_MS);
+}
+
+void KeyboardMouseWiiU::update_remote_pointer(int p_channel, const Vector2 &p_window_position, uint8_t p_buttons, const Vector2 &p_horizon) {
+	if (p_channel < 0) {
+		release_remote_pointer();
+		return;
+	}
+
+	const bool acquired = remote_channel != p_channel;
+	if (acquired) {
+		release_remote_pointer();
+		remote_channel = p_channel;
+	}
+	remote_cursor_axis = p_horizon.is_finite() && !p_horizon.is_zero_approx() ? p_horizon.normalized() : Vector2(1, 0);
+	const Vector2 delta = p_window_position - mouse_position;
+	mouse_position = p_window_position;
+	if (delta != Vector2() || acquired) {
+		send_mouse_motion(acquired && mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED ? Vector2() : delta);
+	}
+	update_mouse_buttons(p_buttons);
 }
 
 void KeyboardMouseWiiU::process() {
@@ -399,11 +476,14 @@ void KeyboardMouseWiiU::process() {
 		}
 	}
 
-	// Mouse.
-	if (!reported) {
+	// Keep idle USB reports from clearing an active Wii Remote click.
+	if (!reported || (dx == 0 && dy == 0 && wheel == 0 && buttons == usb_buttons)) {
 		return;
 	}
 	mouse_seen = true;
+	usb_buttons = buttons;
+	last_usb_activity_ms = now;
+	release_remote_pointer();
 	const Vector2 delta((float)dx, (float)dy);
 	const bool captured = mouse_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED;
 	if (delta != Vector2()) {
@@ -411,36 +491,9 @@ void KeyboardMouseWiiU::process() {
 			const Size2i size = DisplayServer::get_singleton() ? DisplayServer::get_singleton()->window_get_size() : Size2i(1280, 720);
 			mouse_position = (mouse_position + delta).clamp(Vector2(), Vector2(size.x - 1, size.y - 1));
 		}
-		Ref<InputEventMouseMotion> ev;
-		ev.instantiate();
-		ev->set_position(mouse_position);
-		ev->set_global_position(mouse_position);
-		ev->set_relative(delta);
-		ev->set_relative_screen_position(delta);
-		ev->set_button_mask(mouse_mask);
-		input->parse_input_event(ev);
+		send_mouse_motion(delta);
 	}
-	static const MouseButton BUTTONS[5] = { MouseButton::LEFT, MouseButton::RIGHT, MouseButton::MIDDLE, MouseButton::MB_XBUTTON1, MouseButton::MB_XBUTTON2 };
-	static const MouseButtonMask MASKS[5] = { MouseButtonMask::LEFT, MouseButtonMask::RIGHT, MouseButtonMask::MIDDLE, MouseButtonMask::MB_XBUTTON1, MouseButtonMask::MB_XBUTTON2 };
-	for (int b = 0; b < 5; b++) {
-		const bool down = buttons & (1 << b);
-		if (down == mouse_mask.has_flag(MASKS[b])) {
-			continue;
-		}
-		if (down) {
-			mouse_mask.set_flag(MASKS[b]);
-		} else {
-			mouse_mask.clear_flag(MASKS[b]);
-		}
-		Ref<InputEventMouseButton> ev;
-		ev.instantiate();
-		ev->set_button_index(BUTTONS[b]);
-		ev->set_pressed(down);
-		ev->set_position(mouse_position);
-		ev->set_global_position(mouse_position);
-		ev->set_button_mask(mouse_mask);
-		input->parse_input_event(ev);
-	}
+	update_mouse_buttons(buttons);
 	// Wheel: a press and release per notch (positive = away from the user).
 	for (int n = 0; n < (wheel < 0 ? -wheel : wheel) && n < 16; n++) {
 		const MouseButton index = wheel > 0 ? MouseButton::WHEEL_UP : MouseButton::WHEEL_DOWN;

@@ -50,6 +50,27 @@ static bool window_to_screen(WiiUScreen p_screen, const Vector2 &p_window, Vecto
 	return true;
 }
 
+bool rasterizer_wiiu_tv_pointer_to_window(const Vector2 &p_pointer, Vector2 &r_window) {
+	// KPAD reports -1..1 with positive X right and positive Y down.
+	if (!(Math::abs(p_pointer.x) <= 1.0f && Math::abs(p_pointer.y) <= 1.0f)) {
+		return false;
+	}
+	uint32_t width, height;
+	wiiu_gx2_screen_size(WIIU_SCREEN_TV, &width, &height);
+	const Vector2 tv = (p_pointer + Vector2(1, 1)) * 0.5f * Vector2(width - 1, height - 1);
+	const auto &blit = last_blit[WIIU_SCREEN_TV];
+	if (!blit.valid) {
+		r_window = tv;
+		return true;
+	}
+	if (!blit.screen_rect.has_point(tv)) {
+		return false;
+	}
+	r_window = blit.window_rect.position +
+			(tv - blit.screen_rect.position) * blit.window_rect.size / blit.screen_rect.size;
+	return true;
+}
+
 // An arrow cursor (white with a black edge) with its tip at p_tip.
 static void draw_cursor(const Vector2 &p_tip) {
 	const float x = p_tip.x, y = p_tip.y;
@@ -65,6 +86,59 @@ static void draw_cursor(const Vector2 &p_tip) {
 		v[3 + i].r = v[3 + i].g = v[3 + i].b = v[3 + i].a = 1.0f;
 	}
 	wiiu_gx2_draw(nullptr, WIIU_PRIM_TRIANGLES, nullptr, 0, false, v, 6);
+}
+
+extern "C" {
+extern const uint8_t wiiu_cursor_generic_point[];
+extern const size_t wiiu_cursor_generic_point_size;
+extern const uint8_t wiiu_cursor_generic_grab[];
+extern const size_t wiiu_cursor_generic_grab_size;
+}
+
+static WiiUTexture *load_cursor_texture(const uint8_t *p_png, size_t p_size) {
+	Vector<uint8_t> bytes;
+	bytes.resize(p_size);
+	memcpy(bytes.ptrw(), p_png, p_size);
+	Ref<Image> image;
+	image.instantiate();
+	if (image->load_png_from_buffer(bytes) != OK) {
+		return nullptr;
+	}
+	image->convert(Image::FORMAT_RGBA8);
+	const Vector<uint8_t> rgba = image->get_data();
+	return wiiu_gx2_texture_create(image->get_width(), image->get_height(), rgba.ptr());
+}
+
+void RasterizerWiiU::_draw_remote_cursor(const Vector2 &p_tip, const Vector2 &p_axis, WiiUScreen p_screen, bool p_pressed) {
+	if (!remote_cursor_loaded) {
+		remote_cursor_loaded = true;
+		remote_cursor_point = load_cursor_texture(wiiu_cursor_generic_point, wiiu_cursor_generic_point_size);
+		remote_cursor_grab = load_cursor_texture(wiiu_cursor_generic_grab, wiiu_cursor_generic_grab_size);
+	}
+	WiiUTexture *image = p_pressed && remote_cursor_grab ? remote_cursor_grab : remote_cursor_point;
+	if (!image) {
+		draw_cursor(p_tip);
+		return;
+	}
+
+	// drmr's 96x96 Wii Homebrew Cursors have their click hotspot at (48, 48).
+	const float half_size = p_screen == WIIU_SCREEN_TV ? 48.0f : 32.0f;
+	// Rotate the quad around the click hotspot. Screen Y increases downward.
+	const Vector2 right = p_axis * half_size;
+	const Vector2 down = Vector2(-p_axis.y, p_axis.x) * half_size;
+	const Vector2 tl = p_tip - right - down;
+	const Vector2 tr = p_tip + right - down;
+	const Vector2 br = p_tip + right + down;
+	const Vector2 bl = p_tip - right + down;
+	const WiiUVertex vertices[] = {
+		{ tl.x, tl.y, 0, 0, 0, 1, 1, 1, 1 },
+		{ tr.x, tr.y, 0, 1, 0, 1, 1, 1, 1 },
+		{ br.x, br.y, 0, 1, 1, 1, 1, 1, 1 },
+		{ tl.x, tl.y, 0, 0, 0, 1, 1, 1, 1 },
+		{ br.x, br.y, 0, 1, 1, 1, 1, 1, 1 },
+		{ bl.x, bl.y, 0, 0, 1, 1, 1, 1, 1 },
+	};
+	wiiu_gx2_draw(nullptr, WIIU_PRIM_TRIANGLES, image, WIIU_FILTER_LINEAR, false, vertices, 6);
 }
 
 // Geometry of the last GamePad viewport (Cafe) shown on the GamePad.
@@ -120,6 +194,11 @@ RasterizerWiiU::RasterizerWiiU() {
 	light_storage = memnew(LightStorageWiiU);
 	memdelete(scene);
 	scene = memnew(RasterizerSceneWiiU);
+}
+
+RasterizerWiiU::~RasterizerWiiU() {
+	wiiu_gx2_texture_free(remote_cursor_point);
+	wiiu_gx2_texture_free(remote_cursor_grab);
 }
 
 void RasterizerWiiU::begin_frame(double p_frame_step) {
@@ -230,7 +309,12 @@ void RasterizerWiiU::end_frame(bool p_present) {
 			}
 			if (window_to_screen(screen, cursor, at)) {
 				wiiu_gx2_bind_screen(screen);
-				draw_cursor(at);
+				if (kbm->cursor_is_remote()) {
+					_draw_remote_cursor(at, kbm->get_remote_cursor_axis(), screen,
+							kbm->get_mouse_buttons().has_flag(MouseButtonMask::LEFT));
+				} else {
+					draw_cursor(at);
+				}
 			}
 		}
 	}

@@ -264,6 +264,9 @@ extern "C" void (*wiiu_proc_focus_callback)(bool p_focused);
 static void wiiu_focus_changed(bool p_focused) {
 	MainLoop *loop = OS::get_singleton()->get_main_loop();
 	DisplayServerWiiU *ds = Object::cast_to<DisplayServerWiiU>(DisplayServer::get_singleton());
+	if (KeyboardMouseWiiU *mouse = KeyboardMouseWiiU::get_singleton()) {
+		mouse->set_focused(p_focused);
+	}
 	if (p_focused) {
 		if (loop) {
 			loop->notification(MainLoop::NOTIFICATION_APPLICATION_RESUMED);

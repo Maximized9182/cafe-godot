@@ -3,7 +3,7 @@
 #include "core/input/input.h"
 #include "servers/display/display_server_enums.h"
 
-// USB keyboard and mouse for Cafe Godot.
+// USB keyboard and shared USB/Wii Remote mouse for Cafe Godot.
 //
 // - Keyboard: the system keyboard library (nsyskbd), which reports HID usage
 //   codes and the typed character. Sent as InputEventKey with a US layout for
@@ -22,6 +22,13 @@ public:
 
 	// Sends the queued keyboard and mouse events; once per frame.
 	void process();
+
+	// The active IR pointer from JoypadWiiU. Channel -1 releases the pointer.
+	bool can_use_remote_pointer() const;
+	void update_remote_pointer(int p_channel, const Vector2 &p_window_position, uint8_t p_buttons, const Vector2 &p_horizon = Vector2());
+	Vector2 get_remote_cursor_axis() const { return remote_cursor_axis; }
+	void set_focused(bool p_focused);
+	bool cursor_is_remote() const { return remote_channel >= 0; }
 
 	static KeyboardMouseWiiU *get_singleton() { return singleton; }
 
@@ -49,6 +56,14 @@ private:
 	// Mouse.
 	bool hid_ready = false;
 	bool mouse_seen = false;
+	bool focused = true;
+	int remote_channel = -1;
+	Vector2 remote_cursor_axis = Vector2(1, 0);
+	uint8_t usb_buttons = 0;
+	uint64_t last_usb_activity_ms = 0;
+	void send_mouse_motion(const Vector2 &p_delta);
+	void update_mouse_buttons(uint8_t p_buttons, bool p_cancel = false);
+	void release_remote_pointer();
 	Vector2 mouse_position;
 	BitField<MouseButtonMask> mouse_mask = MouseButtonMask::NONE;
 	DisplayServerEnums::MouseMode mouse_mode = DisplayServerEnums::MOUSE_MODE_VISIBLE;

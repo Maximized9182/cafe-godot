@@ -85,10 +85,24 @@ private:
 
 	void set_connected(int p_device, int p_kind, const String &p_name, const String &p_guid);
 	void set_disconnected(int p_device);
-	void update_buttons(int p_device, uint64_t p_buttons);
+	void update_buttons(int p_device, uint64_t p_buttons, uint64_t p_suppress = 0);
 	void update_axis(int p_device, JoyAxis p_axis, float p_value);
 
 	void process_gamepad();
 	void process_touch(const VPADTouchData &p_touch);
+	struct RemotePointer {
+		bool valid = false;
+		Vector2 position; // Normalized TV coordinates in [-1, 1].
+		Vector2 horizon; // Wii Remote roll, with positive Y down.
+		uint64_t joy_buttons = 0;
+		uint8_t buttons = 0; // A and B, in the same bit order as USB mouse buttons.
+		uint8_t previous_buttons = 0;
+		uint8_t buttons_until_release = 0;
+		bool routed_as_mouse = false;
+	};
+	RemotePointer remote_pointers[KPAD_CHANNELS];
+	int pointer_channel = -1;
+	bool pointer_enabled = true;
 	void process_kpad(int p_channel);
+	void process_kpad_buttons_and_pointer();
 };

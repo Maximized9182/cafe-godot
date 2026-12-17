@@ -621,11 +621,17 @@ public:
 // coordinates, undoing the per-screen fit of the last blit. Returns false if
 // the point is outside the game's picture (in the black bars).
 bool rasterizer_wiiu_drc_to_window(const Vector2 &p_drc, Vector2 &r_window);
+// Normalized KPAD coordinates to the main window, taking the TV blit into account.
+bool rasterizer_wiiu_tv_pointer_to_window(const Vector2 &p_pointer, Vector2 &r_window);
 // GamePad pixel -> pixel of the GamePad viewport (Cafe); false when the GamePad shows the mirror or the touch is in the bars.
 bool rasterizer_wiiu_drc_to_gamepad_viewport(const Vector2 &p_drc, Vector2 &r_pos);
 
 class RasterizerWiiU : public RasterizerDummy {
 	bool blitted = false;
+	bool remote_cursor_loaded = false;
+	WiiUTexture *remote_cursor_point = nullptr;
+	WiiUTexture *remote_cursor_grab = nullptr;
+	void _draw_remote_cursor(const Vector2 &p_tip, const Vector2 &p_axis, WiiUScreen p_screen, bool p_pressed);
 
 	void _blit_to_screen(WiiUScreen p_screen, const RenderingServerTypes::BlitToScreen *p_render_targets, int p_amount);
 
@@ -643,4 +649,5 @@ public:
 	}
 
 	RasterizerWiiU();
+	~RasterizerWiiU() override;
 };

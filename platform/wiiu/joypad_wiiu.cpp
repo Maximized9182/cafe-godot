@@ -1,6 +1,9 @@
 #include "joypad_wiiu.h"
+
+#include "keyboard_mouse_wiiu.h"
 #include "swkbd_wiiu.h"
 
+#include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "rasterizer_wiiu.h"
 
@@ -156,6 +159,7 @@ float stick_y(float p_y) {
 
 JoypadWiiU::JoypadWiiU(Input *p_input) :
 		input(p_input) {
+	pointer_enabled = GLOBAL_DEF("input_devices/pointing/wii_remote_as_mouse", true);
 	KPADInit();
 	// Lets KPAD report Wii U Pro Controllers (and Bloopair's emulated ones).
 	WPADEnableURCC(TRUE);
@@ -203,7 +207,26 @@ void JoypadWiiU::note_controller(int p_device) {
 	WiiUSwkbd::note_controller(p_device == GAMEPAD_DEVICE ? 4 : p_device - 1);
 }
 
-void JoypadWiiU::update_buttons(int p_device, uint64_t p_buttons) {
+static constexpr uint64_t joy_button_mask(JoyButton p_button) {
+	return 1ull << (int)p_button;
+}
+
+static uint64_t rotate_remote_dpad(uint64_t p_buttons) {
+	constexpr JoyButton upright[] = { JoyButton::DPAD_UP, JoyButton::DPAD_RIGHT, JoyButton::DPAD_DOWN, JoyButton::DPAD_LEFT };
+	constexpr JoyButton sideways[] = { JoyButton::DPAD_LEFT, JoyButton::DPAD_UP, JoyButton::DPAD_RIGHT, JoyButton::DPAD_DOWN };
+	uint64_t from_mask = 0;
+	uint64_t rotated = 0;
+	for (int i = 0; i < 4; i++) {
+		const uint64_t mask = joy_button_mask(upright[i]);
+		from_mask |= mask;
+		if (p_buttons & mask) {
+			rotated |= joy_button_mask(sideways[i]);
+		}
+	}
+	return (p_buttons & ~from_mask) | rotated;
+}
+
+void JoypadWiiU::update_buttons(int p_device, uint64_t p_buttons, uint64_t p_suppress) {
 	Device &d = devices[p_device];
 	if (p_buttons) {
 		raw_any = true;
@@ -212,8 +235,12 @@ void JoypadWiiU::update_buttons(int p_device, uint64_t p_buttons) {
 		note_controller(p_device);
 	}
 	d.raw_buttons = p_buttons;
-	if (input_blocked) {
-		p_buttons = 0;
+	p_buttons = input_blocked ? 0 : p_buttons & ~p_suppress;
+	if ((d.kind == KIND_WIIMOTE || d.kind == KIND_NUNCHUK) && p_buttons != 0) {
+		const Cafe *cafe = Cafe::get_singleton();
+		if (cafe && cafe->is_wii_remote_sideways(p_device)) {
+			p_buttons = rotate_remote_dpad(p_buttons);
+		}
 	}
 	uint64_t changed = d.buttons ^ p_buttons;
 	if (changed == 0) {
@@ -357,6 +384,14 @@ void JoypadWiiU::process_touch(const VPADTouchData &p_touch) {
 		}
 	}
 
+	if (down && !touching && !gamepad_viewport) {
+		// The main window emulates a left click from touch. End any IR drag
+		// before emitting that press so the two inputs cannot share a grab.
+		if (KeyboardMouseWiiU *mouse = KeyboardMouseWiiU::get_singleton()) {
+			mouse->update_remote_pointer(-1, Vector2(), 0);
+		}
+	}
+
 	auto send = [&](const Ref<InputEvent> &p_event) {
 		if (gamepad_viewport) {
 			gamepad_viewport->push_input(p_event, true);
@@ -420,8 +455,10 @@ void JoypadWiiU::process_touch(const VPADTouchData &p_touch) {
 
 void JoypadWiiU::process_kpad(int p_channel) {
 	const int device = 1 + p_channel;
+	RemotePointer &pointer = remote_pointers[p_channel];
 	WPADExtensionType ext_type;
 	if (WPADProbe((WPADChan)p_channel, &ext_type) != 0) {
+		pointer = {};
 		set_disconnected(device);
 		return;
 	}
@@ -430,7 +467,10 @@ void JoypadWiiU::process_kpad(int p_channel) {
 	KPADError error = KPAD_ERROR_OK;
 	uint32_t read = KPADReadEx((KPADChan)p_channel, &status, 1, &error);
 	if (read < 1 || error != KPAD_ERROR_OK) {
-		// No new sample this frame; keep the last state.
+		// Keep the last pointer on an empty read, but drop it on a read error.
+		if (error != KPAD_ERROR_OK && error != KPAD_ERROR_NO_SAMPLES && error != KPAD_ERROR_BUSY) {
+			pointer.valid = false;
+		}
 		return;
 	}
 
@@ -451,6 +491,21 @@ void JoypadWiiU::process_kpad(int p_channel) {
 			kind = KIND_WIIMOTE;
 			break;
 	}
+	const bool supports_pointer = kind == KIND_NUNCHUK || kind == KIND_CLASSIC ||
+			status.extensionType == WPAD_EXT_CORE || status.extensionType == WPAD_EXT_MPLUS;
+	if (pointer_enabled && supports_pointer && (!devices[device].connected || devices[device].kind != kind)) {
+		KPADEnableDPD((KPADChan)p_channel);
+	}
+	if (!devices[device].connected || devices[device].kind != kind) {
+		pointer = {};
+	}
+	pointer.valid = pointer_enabled && supports_pointer && (status.posValid == 1 || status.posValid == 2);
+	pointer.position = Vector2(status.pos.x, status.pos.y);
+	pointer.horizon = Vector2(status.angle.x, status.angle.y);
+	if (supports_pointer) {
+		pointer.buttons = ((status.hold & WPAD_BUTTON_A) ? 1 : 0) | ((status.hold & WPAD_BUTTON_B) ? 2 : 0);
+	}
+
 	set_connected(device, kind, kind_name(kind), kind_guid(kind));
 	WiiUSwkbd::feed_kpad(p_channel, status);
 
@@ -487,13 +542,74 @@ void JoypadWiiU::process_kpad(int p_channel) {
 			buttons = map_buttons(status.hold, WIIMOTE_BUTTONS, COUNT(WIIMOTE_BUTTONS));
 			break;
 	}
-	update_buttons(device, buttons);
+	pointer.joy_buttons = buttons;
 	update_axis(device, JoyAxis::LEFT_X, lx);
 	update_axis(device, JoyAxis::LEFT_Y, ly);
 	update_axis(device, JoyAxis::RIGHT_X, rx);
 	update_axis(device, JoyAxis::RIGHT_Y, ry);
 	update_axis(device, JoyAxis::TRIGGER_LEFT, lt);
 	update_axis(device, JoyAxis::TRIGGER_RIGHT, rt);
+}
+
+void JoypadWiiU::process_kpad_buttons_and_pointer() {
+	KeyboardMouseWiiU *mouse = KeyboardMouseWiiU::get_singleton();
+	Vector2 window_position;
+	auto is_pointing = [&](int p_channel) {
+		return remote_pointers[p_channel].valid &&
+				rasterizer_wiiu_tv_pointer_to_window(remote_pointers[p_channel].position, window_position);
+	};
+
+	// Keep one mouse even with multiple remotes. Hold the current channel
+	// until it stops pointing, so another controller cannot steal a drag.
+	if (!mouse || !mouse->can_use_remote_pointer() || input_blocked || touching || WiiUSwkbd::is_active()) {
+		pointer_channel = -1;
+	} else if (pointer_channel < 0 || !is_pointing(pointer_channel)) {
+		pointer_channel = -1;
+		for (int c = 0; c < KPAD_CHANNELS; c++) {
+			if (is_pointing(c)) {
+				pointer_channel = c;
+				break;
+			}
+		}
+	}
+	uint8_t mouse_buttons = 0;
+	for (int c = 0; c < KPAD_CHANNELS; c++) {
+		const int device = 1 + c;
+		if (!devices[device].connected) {
+			continue;
+		}
+		RemotePointer &pointer = remote_pointers[c];
+		const bool routed_as_mouse = c == pointer_channel;
+		const uint8_t new_presses = pointer.buttons & ~pointer.previous_buttons;
+		if (new_presses) {
+			note_controller(device);
+		}
+		raw_any |= pointer.buttons != 0;
+		if (routed_as_mouse != pointer.routed_as_mouse) {
+			// A held button cannot turn into a fresh press in the other mode.
+			pointer.buttons_until_release |= pointer.previous_buttons;
+		}
+		pointer.buttons_until_release &= pointer.buttons;
+		pointer.routed_as_mouse = routed_as_mouse;
+		pointer.previous_buttons = pointer.buttons;
+
+		if (routed_as_mouse) {
+			mouse_buttons = pointer.buttons & ~pointer.buttons_until_release;
+		}
+		uint64_t suppress = 0;
+		if (devices[device].kind == KIND_WIIMOTE || devices[device].kind == KIND_NUNCHUK) {
+			// The separate A/B buttons on an attached Classic Controller keep
+			// their regular joypad mapping, even if its remote is pointing.
+			const uint8_t blocked = routed_as_mouse ? 3 : pointer.buttons_until_release;
+			suppress = ((blocked & 1) ? joy_button_mask(JoyButton::A) : 0) |
+					((blocked & 2) ? joy_button_mask(JoyButton::B) : 0);
+		}
+		update_buttons(device, pointer.joy_buttons, suppress);
+	}
+	if (mouse) {
+		const Vector2 horizon = pointer_channel >= 0 ? remote_pointers[pointer_channel].horizon : Vector2();
+		mouse->update_remote_pointer(pointer_channel, window_position, mouse_buttons, horizon);
+	}
 }
 
 void JoypadWiiU::process() {
@@ -509,5 +625,6 @@ void JoypadWiiU::process() {
 	for (int c = 0; c < KPAD_CHANNELS; c++) {
 		process_kpad(c);
 	}
+	process_kpad_buttons_and_pointer();
 	WiiUSwkbd::update();
 }

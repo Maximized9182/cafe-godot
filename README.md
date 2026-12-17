@@ -33,7 +33,12 @@ the HOME menu.
   textures, which Godot imports 3D textures as, are decompressed when they load.
 - **Input**: Wii U GamePad (buttons, sticks, touchscreen, motion sensors), Wii Remote (with
   Nunchuk or Classic Controller) and Pro Controller, as Godot joypads. Button 0 is A, as on an
-  Xbox pad. USB keyboards and mice work too (mouse cursor drawn on both screens).
+  Xbox pad. USB keyboards and mice work too. Point a Wii Remote at the TV with a sensor bar
+  to move the mouse. A clicks or drags and B right-clicks while that remote controls the
+  pointer. Aim away from the screen for normal joypad buttons. The hand rotates with the remote
+  and appears on the TV
+  and on the GamePad when it mirrors the TV. Set `input_devices/pointing/wii_remote_as_mouse` to `false`
+  to use the remote as a joypad only.
 - **Microphone**: the GamePad's, through `AudioStreamMicrophone` (enable
   `audio/driver/enable_input`).
 - **Audio** through AX, with Ogg Vorbis, MP3 and WAV.
@@ -145,6 +150,10 @@ if Engine.has_singleton("Cafe"):
   the TV (`null` mirrors again). GamePad touches go to it as `InputEventScreenTouch`,
   `InputEventScreenDrag` and left-mouse events, in the viewport's pixels.
 - `get_gamepad_viewport()`, `get_gamepad_size()` (854x480), `is_available()`, `is_wiiu()`.
+- `set_wii_remote_sideways(device, sideways)` changes the D-pad mapping of a Wii Remote
+  (Godot joypad ID 1–4). Pass `true` for the horizontal grip with the remote's top pointing
+  left, or `false` for the default vertical grip. `is_wii_remote_sideways(device)` returns
+  the current setting. GamePad, Classic Controller and Pro Controller mappings stay the same.
 - `show_keyboard(options := {})` opens the system software keyboard (`nn::swkbd`) and returns
   `true` if it opened; `hide_keyboard()` cancels it, `is_keyboard_visible()` tells if it is up.
   The result arrives in the `keyboard_finished(text: String, accepted: bool)` signal. The keyboard
