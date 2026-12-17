@@ -93,5 +93,9 @@ scons platform=wiiu profile=platform/wiiu/profiles/cafe.py wiiu_lto=full -j8
 ## Conventions
 
 - Commit messages: short imperative subject, then why. Don't push unless asked.
+- For AI-assisted commits, add a final line like `Co-Authored By: GPT-6.2 Sol`.
+  Use the exact model name when reported. If only GPT-6 is reported, keep the
+  most recent exact name reported in the session until a new one is reported.
+  Keep published commit history intact.
 - Keep `README.md` in sync when a feature lands or a limitation goes away.
 - Record session findings in `AGENTS.local.md`, not here; keep this file short and stable.
